@@ -87,6 +87,12 @@ class SpecAware(Router):
         t_now = self.cost.rank.time(n, n, view.kv)
         cands = free[np.argsort(t_now[free], kind="stable")[: self.max_candidates]]
 
+        # Only the candidate rank changes between trials, so per-rank optima (and
+        # CoSpec's per-rank fills at an unchanged tau) are computed once and reused.
+        reuse = getattr(self.policy, "uses_local", False)
+        if reuse:
+            local = self.policy.local(batches, self.cost)
+            cache: dict = {}
         best, best_score = int(cands[0]), -np.inf
         for r in cands:
             trial = list(batches)
@@ -96,7 +102,13 @@ class SpecAware(Router):
                 np.append(b.cap, req_cap),
                 b.kv_tokens + req_kv,
             )
-            value, time = evaluate(trial, self.policy.allocate(trial, self.cost), self.cost, self.policy.depth)
+            if reuse:
+                loc = list(local)
+                loc[r] = self.policy.local([trial[r]], self.cost)[0]
+                ks = self.policy.from_local(trial, self.cost, loc, cache, changed=int(r))
+            else:
+                ks = self.policy.allocate(trial, self.cost)
+            value, time = evaluate(trial, ks, self.cost)
             score = value / time
             if score > best_score:
                 best, best_score = int(r), score

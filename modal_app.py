@@ -284,7 +284,7 @@ def validate(n_steps: int = N_VAL_STEPS):
 
 
 @app.function(image=image, volumes=VOLUMES, cpu=32, memory=32768, timeout=24 * 3600, retries=RETRIES)
-def sweep(grid: str, gpu_tag: str = ""):
+def sweep(grid: str, gpu_tag: str = "", suffix: str = ""):
     """Simulator sweep (CPU only) on the real traces and the profiled cost model."""
     costs = sorted(glob.glob(cost_path("*")))
     if gpu_tag:
@@ -293,7 +293,7 @@ def sweep(grid: str, gpu_tag: str = ""):
         raise RuntimeError(f"pick a cost model with --gpu-tag; found {costs}")
     tag = Path(costs[0]).stem.removeprefix("cost_model_")
     py("experiments/sweep.py", "--grid", grid, "--traces", f"{DATA}/traces/code.npz,{DATA}/traces/chat.npz",
-       "--cost", costs[0], "--out", f"{RESULTS}/{grid}_{tag}.jsonl", "-j", 32)
+       "--cost", costs[0], "--out", f"{RESULTS}/{grid}_{tag}{'_' + suffix if suffix else ''}.jsonl", "-j", 32)
     data.commit()
 
 
@@ -333,7 +333,8 @@ def status():
 # ---------------------------------------------------------------------------
 
 @app.function(image=image, timeout=24 * 3600)
-def pipeline(todo: list[str], per_dataset: int, max_new_tokens: int, shards: int, grid: str, gpu_tag: str):
+def pipeline(todo: list[str], per_dataset: int, max_new_tokens: int, shards: int, grid: str, gpu_tag: str,
+             suffix: str = ""):
     """Runs the steps in order inside Modal, so the run survives the laptop going to sleep."""
     if set(todo) & {"check", "profile", "traces", "validate"}:
         fetch_models.remote()
@@ -355,7 +356,7 @@ def pipeline(todo: list[str], per_dataset: int, max_new_tokens: int, shards: int
     if "validate" in todo:
         validate.remote()
     if "sweep" in todo:
-        sweep.remote(grid, gpu_tag)
+        sweep.remote(grid, gpu_tag, suffix)
     status.remote()
 
 
@@ -376,10 +377,11 @@ def submit_traces(max_new_tokens: int = 512):
 
 @app.local_entrypoint()
 def main(steps: str = "check,profile,prompts,traces,validate", per_dataset: int = 150,
-         max_new_tokens: int = 512, shards: int = 8, grid: str = "main", gpu_tag: str = ""):
+         max_new_tokens: int = 512, shards: int = 8, grid: str = "main", gpu_tag: str = "", suffix: str = ""):
+    """--suffix names a fresh sweep output (results/<grid>_<gpu>_<suffix>.jsonl); sweeps resume from their file."""
     todo = [s.strip() for s in steps.split(",") if s.strip()]
     bad = set(todo) - set(STEPS)
     if bad:
         raise SystemExit(f"unknown steps {sorted(bad)}; choose from {STEPS}")
-    pipeline.remote(todo, per_dataset, max_new_tokens, shards, grid, gpu_tag)
+    pipeline.remote(todo, per_dataset, max_new_tokens, shards, grid, gpu_tag, suffix)
     print("\nDownload: modal volume get cospec-data data modal_out && modal volume get cospec-data results modal_out")

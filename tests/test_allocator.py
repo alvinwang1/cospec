@@ -3,7 +3,7 @@ import itertools
 import numpy as np
 import pytest
 
-from cospec.allocator import CoSpec, PerRank, RankBatch, evaluate, waterfill
+from cospec.allocator import CoSpec, CoSpecTput, Oracle, PerRank, RankBatch, evaluate, waterfill
 from cospec.step_model import CostModel, StepModel
 
 
@@ -66,8 +66,8 @@ def test_cospec_dominates_perrank(seed):
     batches = [_batch(rng, int(n), 8) for n in rng.integers(0, 64, size=8)]
     pr = PerRank(8, 512).allocate(batches, cost)
     cs = CoSpec(8, 512).allocate(batches, cost)
-    _, t_pr = evaluate(batches, pr, cost, 8)
-    v_cs, t_cs = evaluate(batches, cs, cost, 8)
+    _, t_pr = evaluate(batches, pr, cost)
+    v_cs, t_cs = evaluate(batches, cs, cost)
     assert t_cs == pytest.approx(t_pr)
     for a, b in zip(pr, cs):
         assert (b >= a).all()
@@ -82,3 +82,33 @@ def test_slack_is_spent_on_light_ranks():
     pr = PerRank(8, 512).allocate([heavy, light], cost)
     cs = CoSpec(8, 512).allocate([heavy, light], cost)
     assert cs[1].sum() > pr[1].sum()
+
+
+@pytest.mark.parametrize("seed", range(25))
+@pytest.mark.parametrize("draft_ms", [0.5, 3.0, 20.0])
+def test_perrank_depth_search_matches_brute_force(seed, draft_ms):
+    """Per-rank optimum with drafting charged at each rank's deepest budget."""
+    rng = np.random.default_rng(seed)
+    cost = CostModel(StepModel(a=5, b=0.3, c=1.0, knee=4, d=1e-3, e=0.1), draft_per_depth_ms=draft_ms)
+    b = _batch(rng, int(rng.integers(1, 4)), 3)
+    k = PerRank(3).allocate([b], cost)
+    v, t = evaluate([b], k, cost)
+    best, _ = _brute([b], cost, None)
+    assert v / t == pytest.approx(best, rel=1e-9)
+
+
+@pytest.mark.parametrize("policy", [PerRank, CoSpec, CoSpecTput, Oracle])
+def test_speculation_turns_off_when_drafting_is_too_expensive(policy):
+    rng = np.random.default_rng(0)
+    cost = CostModel(StepModel(), draft_per_depth_ms=100.0)
+    batches = [_batch(rng, 16, 8) for _ in range(4)]
+    for k in policy(8, 512).allocate(batches, cost):
+        assert (k == 0).all()
+
+
+def test_drafting_cost_follows_deepest_budget():
+    cost = CostModel(StepModel(), draft_per_depth_ms=2.0)
+    b = RankBatch(np.ones((2, 8)), np.array([8, 8]), 1000.0)
+    _, t0 = evaluate([b], [np.array([0, 0])], cost)
+    _, t3 = evaluate([b], [np.array([3, 1])], cost)
+    assert t3 - t0 == pytest.approx(3 * (2.0 + cost.draft_per_depth_seq_ms * 2) + cost.rank.b * 4, rel=1e-6)

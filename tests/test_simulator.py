@@ -78,3 +78,23 @@ def test_run_experiment_smoke():
     m = run_experiment(dict(policy="cospec", router="spec_aware", n_ranks=4, requests_per_rank=20,
                             synthetic_requests=60))
     assert m["n_requests"] == 80 and 0 <= m["slo_attainment"] <= 1
+
+
+@pytest.mark.parametrize("policy", ["cospec", "perrank", "oracle"])
+def test_spec_aware_reuse_matches_full_recompute(traces, policy):
+    """The router's per-rank reuse must route exactly as recomputing every trial."""
+    from cospec.router import SpecAware
+
+    def run(reuse):
+        reqs = build_requests(traces, 120, rate_rps=200, n_ranks=4, mix={"code": 0.5, "chat": 0.5},
+                              affinity_frac=0.5, seed=1)
+        cost = CostModel(StepModel(), draft_per_depth_ms=2.0)
+        pol = make_policy(policy, traces.K)
+        if not reuse:
+            pol.uses_local = False
+        sim = Simulator(SimConfig(n_ranks=4, max_seqs=16), cost, pol, SpecAware(cost, pol), traces, reqs,
+                        Calibrator.fit(traces))
+        sim.run()
+        return sim.finish.copy()
+
+    np.testing.assert_array_equal(run(True), run(False))

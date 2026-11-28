@@ -157,12 +157,13 @@ class Simulator:
         n = np.array([b.n_seqs for b in batches])
         n_tok = n + np.array([int(k.sum()) for k in ks])
         kv = np.array([b.kv_tokens for b in batches])
-        rank_ms = self.cost.rank_times(n, n_tok, kv, self.policy.depth)
+        depth = np.array([int(k.max()) if len(k) else 0 for k in ks])   # draft steps each rank runs
+        rank_ms = self.cost.rank_times(n, n_tok, kv, depth)
         moe = self.cost.moe_base_ms + self.cost.moe_per_token_ms * n_tok.sum() / R
         group_ms = float(rank_ms.max() + moe)
         self.idle_frac.append(float(1.0 - rank_ms.mean() / rank_ms.max()))
         if self.cfg.record_steps:
-            self.step_log.append(dict(t=self.now, n_seqs=n, n_tokens=n_tok, kv_tokens=kv,
+            self.step_log.append(dict(t=self.now, n_seqs=n, n_tokens=n_tok, kv_tokens=kv, depth=depth,
                                       rank_ms=rank_ms, group_ms=group_ms))
 
         end = self.now + group_ms
@@ -245,5 +246,5 @@ class Simulator:
             kv_tokens=np.stack([s["kv_tokens"] for s in self.step_log]),
             rank_ms=np.stack([s["rank_ms"] for s in self.step_log]),
             group_ms=np.array([s["group_ms"] for s in self.step_log]),
-            depth=np.array(self.policy.depth),
+            depth=np.stack([s["depth"] for s in self.step_log]),
         )
