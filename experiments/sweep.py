@@ -3,6 +3,8 @@
   python experiments/sweep.py --grid main --out results/main.jsonl -j 16
   python experiments/sweep.py --grid skew --traces data/traces/code.npz,data/traces/chat.npz \
       --cost data/profiles/cost_model.json --out results/skew.jsonl
+  python experiments/sweep.py --grid draftcost --traces data/traces/code.npz,data/traces/chat.npz \
+      --cost data/profiles/cost_model.json --out results/draftcost.jsonl
 
 Finished configs already in --out are skipped, so an interrupted sweep resumes.
 """
@@ -37,6 +39,10 @@ GRIDS = {
     # Sensitivity to the MoE / all-to-all term.
     "moe": dict(system=["perrank", "cospec_d1", "cospec_tput"], mix=["code"], n_ranks=[16], load=[1.0],
                 moe_per_token_ms=[0.0, 0.05, 0.1, 0.2], seed=[0, 1, 2]),
+    # When does SD beat no-SD? Scale the measured drafting cost (1.0 = as profiled).
+    "draftcost": dict(system=["nosd", "fixed4", "perrank", "cospec_d1", "oracle"], mix=["code", "chat"],
+                      n_ranks=[8, 16], load=[0.6, 1.0, 1.4],
+                      draft_scale=[1.0, 0.5, 0.25, 0.1, 0.05, 0.0], seed=[0, 1, 2]),
     "smoke": dict(system=list(SYSTEMS), mix=["code"], n_ranks=[4], load=[1.0], seed=[0],
                   requests_per_rank=[40]),
 }

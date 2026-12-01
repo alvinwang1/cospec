@@ -35,6 +35,7 @@ DEFAULTS = dict(
     moe_base_ms=None,         # override cost model MoE terms
     moe_per_token_ms=None,
     draft_per_depth_ms=None,
+    draft_scale=1.0,          # multiply all drafting cost (base, per-depth, per-depth-per-seq)
     dump_steps=None,
 )
 
@@ -61,6 +62,10 @@ def load_cost(cfg) -> CostModel:
     for k in ("moe_base_ms", "moe_per_token_ms", "draft_per_depth_ms"):
         if cfg.get(k) is not None:
             setattr(cost, k, float(cfg[k]))
+    scale = float(cfg.get("draft_scale", 1.0))
+    if scale != 1.0:
+        for k in ("draft_base_ms", "draft_per_depth_ms", "draft_per_depth_seq_ms"):
+            setattr(cost, k, getattr(cost, k) * scale)
     return cost
 
 

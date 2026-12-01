@@ -21,3 +21,19 @@ figs/
 # Original proposal archive (sources live in paper/proposal/)
 *.zip
 modal_out/
+
+# Personal study notes (project and results guides)
+markdown/
+
+# LaTeX sources, bibliographies, and PDFs (not committed for now)
+*.tex
+*.bib
+*.pdf
+*.sty
+*.cls
+*.bst
+
+# Poster and report material (kept local)
+poster/
+paper/final/
+paper/midterm/
